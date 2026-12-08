@@ -6102,7 +6102,7 @@ const buildMRDoc = function (opts) {
     className: "logo"
   }, React.createElement("img", { src: BL_LOGO, alt: "Biscuit International", style: { width: "100%", height: "auto", objectFit: "contain", display: "block" } })), React.createElement("h1", null, "Personeel planning "), React.createElement("div", {
     className: "cap"
-  }, "RobesonCconstantine"), React.createElement("div", { style: { fontSize: 9, color: "#8a8f9c", marginTop: 2, letterSpacing: ".3px" } }, "build 2026-12-08 · v116 · urenspecificatie")), React.createElement("nav", null, NAV_GROUPS.map(function (g) {
+  }, "RobesonCconstantine"), React.createElement("div", { style: { fontSize: 9, color: "#8a8f9c", marginTop: 2, letterSpacing: ".3px" } }, "build 2026-12-08 · v117 · netto contracturen")), React.createElement("nav", null, NAV_GROUPS.map(function (g) {
     return React.createElement(React.Fragment, { key: g[0] },
       React.createElement("div", { className: "nav-sec" }, g[0]),
       g[1].map(function (k) {
@@ -7992,14 +7992,31 @@ const buildMRDoc = function (opts) {
     var spec = [];
     var _empNaam = {};
     (employees || []).forEach(function (e) { if (e && e.id != null) _empNaam[e.id] = e.naam; });
-    var _muUren = function (a, normU) {
-      if (a && a.start && a.eind) {
-        var sp = hhmmMin(a.eind) - hhmmMin(a.start);
-        if (sp < 0) sp += 1440;
-        if (sp > 0) return sp / 60;
-      }
-      return +normU || 0;
+    // v117 — netto contracturen per dienst (zelfde bron als de UKG-export 'Standard Total Hours'):
+    //  medewerker: netto uit medewerkerkaart -> netto uit rooster-template -> 7:12
+    //  uitzend-plek (bureau): netto per bureau -> uitzend-standaard (Roosterregels)
+    var _empById = {};
+    (employees || []).forEach(function (e) { if (e && e.id != null) _empById[e.id] = e; });
+    var _hm = function (t) { var m = hhmmMin(t); return m > 0 ? m / 60 : 0; };
+    var _tplNetto = function (e, dagK) {
+      var t = e.template ? (templates || []).find(function (x) { return x.naam === e.template; }) : null;
+      if (!t || !t.weken || !t.weken.length) return '';
+      var n = t.weken.length, sw = (e.startweek || 1) - 1, idx = ((week - 1 + sw) % n + n) % n;
+      return (t.weken[idx] || {}).netto || '';
     };
+    var _netto = function (a, dagK) {
+      var e = a.empId != null ? _empById[a.empId] : null;
+      if (e) {
+        if (e.netto && _hm(e.netto)) return { u: _hm(e.netto), hm: e.netto, bron: 'contract medewerker' };
+        var tn = _tplNetto(e, dagK);
+        if (tn && _hm(tn)) return { u: _hm(tn), hm: tn, bron: 'rooster-template' };
+        if (e.isUitzend) { var uc = uitzendCfg(e.bureau); if (uc.netto && _hm(uc.netto)) return { u: _hm(uc.netto), hm: uc.netto, bron: 'uitzend ' + (e.bureau || 'standaard') }; }
+        return { u: 7.2, hm: '7:12', bron: 'standaard 7:12', geen: true };
+      }
+      if (a.type === 'uitzend') { var ub = uitzendCfg(a.bureau); if (ub.netto && _hm(ub.netto)) return { u: _hm(ub.netto), hm: ub.netto, bron: 'uitzend ' + (a.bureau || 'standaard') }; }
+      return { u: 7.2, hm: '7:12', bron: 'standaard 7:12', geen: true };
+    };
+    var _muUren = function (a, normU, dagK) { return _netto(a, dagK).u; };
     _selAfd.forEach(dp => {
       (cfg[dp] || []).forEach(line => {
         var lIn = 0,
@@ -8020,17 +8037,17 @@ const buildMRDoc = function (opts) {
             list.forEach(a => {
               if (a.ziek) zk++;
               if (_isUz(a)) uz++;
-              var _eigen = !!(a.start && a.eind && (function () { var sp = hhmmMin(a.eind) - hhmmMin(a.start); if (sp < 0) sp += 1440; return sp > 0; })());
+              var _nt = _netto(a, day.k);
               spec.push({
                 afd: dp, lijn: line.lijn, dienst: sh.naam, shId: sh.id, dag: day.lbl + ' ' + day.dt,
                 naam: (a.empId != null && _empNaam[a.empId]) || a.naam || (a.type === 'uitzend' ? 'Uitzend \u2014 ' + (a.bureau || 'onbekend bureau') : (a.empId || '?')),
                 empId: a.empId != null ? a.empId : '', soort: _isUz(a) ? 'Uitzend' : 'Direct',
-                start: _eigen ? a.start : '', eind: _eigen ? a.eind : '',
-                bron: a.ziek ? 'ziek' : (_eigen ? 'eigen tijd' : 'MR-norm'),
-                uren: a.ziek ? 0 : _muUren(a, _sn.uren), dagK: day.k
+                netto: a.ziek ? '' : _nt.hm, geen: !a.ziek && !!_nt.geen,
+                bron: a.ziek ? 'ziek' : _nt.bron,
+                uren: a.ziek ? 0 : _nt.u, dagK: day.k
               });
               if (a.ziek) return;
-              var _u = _muUren(a, _sn.uren);
+              var _u = _nt.u;
               if (_isUz(a)) { mu.uz += _u; mu.nUz++; _ma.uz += _u; }
               else { mu.dir += _u; mu.nDir++; _ma.dir += _u; }
             });
@@ -8056,6 +8073,7 @@ const buildMRDoc = function (opts) {
     spec.forEach(function (r) {
       var f = [];
       if (r.empId !== '' && r.bron !== 'ziek' && _dubKey[r.empId + '|' + r.dagK] > 1) f.push('dubbel');
+      if (r.geen) f.push('geen contracturen');
       if (r.bron !== 'ziek' && (r.uren > 9 || (r.uren > 0 && r.uren < 4))) f.push(r.uren > 9 ? '> 9 u' : '< 4 u');
       r.let = f.join(', ');
     });
@@ -8065,11 +8083,11 @@ const buildMRDoc = function (opts) {
       var afds = _selAfd.filter(function (d) { return spec.some(function (r) { return r.afd === d; }); });
       var som = function (f) { return spec.filter(f).reduce(function (t, r) { return t + r.uren; }, 0); };
       var nLet = spec.filter(function (r) { return r.let; }).length;
-      var nEigen = spec.filter(function (r) { return r.bron === 'eigen tijd'; }).length;
-      var nNorm = spec.filter(function (r) { return r.bron === 'MR-norm'; }).length;
+      var _bronTel = {};
+      spec.forEach(function (r) { if (r.bron !== 'ziek') _bronTel[r.bron] = (_bronTel[r.bron] || 0) + 1; });
       var exp = function () {
-        var aoa = [['Afdeling', 'Lijn', 'Dag', 'Dienst', 'Naam', 'Personeelsnr', 'Soort', 'Start', 'Eind', 'Bron', 'Uren', 'Let op']].concat(spec.map(function (r) {
-          return [r.afd, r.lijn, r.dag, r.dienst, r.naam, r.empId, r.soort, r.start, r.eind, r.bron, Math.round(r.uren * 100) / 100, r.let];
+        var aoa = [['Afdeling', 'Lijn', 'Dag', 'Dienst', 'Naam', 'Personeelsnr', 'Soort', 'Netto (u:mm)', 'Bron', 'Uren', 'Let op']].concat(spec.map(function (r) {
+          return [r.afd, r.lijn, r.dag, r.dienst, r.naam, r.empId, r.soort, r.netto, r.bron, Math.round(r.uren * 100) / 100, r.let];
         }));
         var wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Specificatie');
@@ -8084,7 +8102,7 @@ const buildMRDoc = function (opts) {
           nLet ? React.createElement("span", { className: "pill", style: { background: '#fff3e0', color: '#c15400' } }, nLet + " regel(s) controleren") : null,
           React.createElement("button", { className: "btn", onClick: function () { setDashSpec(function (v) { return !v; }); } }, dashSpec ? "Verberg regels" : "Toon regels (" + spec.length + ")"),
           React.createElement("button", { className: "btn", onClick: exp, title: "Specificatie naar Excel" }, React.createElement(I, { n: "download" }), " Excel")),
-        React.createElement("div", { style: { fontSize: 12, color: '#6b7280', marginBottom: 8 } }, nEigen + " diensten met eigen start\u2013eind, " + nNorm + " op MR-norm-uren."),
+        React.createElement("div", { style: { fontSize: 12, color: '#6b7280', marginBottom: 8 } }, "Netto contracturen \u2014 bron: " + (Object.keys(_bronTel).map(function (b) { return _bronTel[b] + "\u00d7 " + b; }).join(", ") || "\u2014") + "."),
         React.createElement("div", { style: { overflowX: 'auto' } }, React.createElement("table", { className: "tbl" },
           React.createElement("thead", null, React.createElement("tr", null, ['Afd'].concat(shCols.map(function (sh) { return sh.naam; }), ['Totaal']).map(th))),
           React.createElement("tbody", null, afds.map(function (d) {
@@ -8093,11 +8111,11 @@ const buildMRDoc = function (opts) {
               tdm(fU(som(function (r) { return r.afd === d; })) + ' u', { fontWeight: 800 }));
           })))),
         dashSpec ? React.createElement("div", { style: { overflowX: 'auto', marginTop: 12, maxHeight: 520, overflowY: 'auto' } }, React.createElement("table", { className: "tbl" },
-          React.createElement("thead", null, React.createElement("tr", null, ['Afd', 'Lijn', 'Dag', 'Dienst', 'Naam', 'Soort', 'Start', 'Eind', 'Bron', 'Uren', 'Let op'].map(th))),
+          React.createElement("thead", null, React.createElement("tr", null, ['Afd', 'Lijn', 'Dag', 'Dienst', 'Naam', 'Soort', 'Netto', 'Bron', 'Uren', 'Let op'].map(th))),
           React.createElement("tbody", null, spec.map(function (r, i) {
             return React.createElement("tr", { key: i, style: r.let ? { background: '#fff3e0' } : (r.bron === 'ziek' ? { color: '#9aa0ac' } : null) },
               React.createElement("td", null, r.afd), React.createElement("td", null, r.lijn), React.createElement("td", null, r.dag), React.createElement("td", null, r.dienst),
-              React.createElement("td", null, r.naam), React.createElement("td", null, r.soort), tdm(r.start || '\u2014'), tdm(r.eind || '\u2014'),
+              React.createElement("td", null, r.naam), React.createElement("td", null, r.soort), tdm(r.netto || '\u2014'),
               React.createElement("td", null, r.bron), tdm(fU(r.uren)), React.createElement("td", { style: { color: '#c15400', fontWeight: 700 } }, r.let));
           })))) : null);
     };
@@ -8180,7 +8198,7 @@ const buildMRDoc = function (opts) {
             React.createElement("td", { className: "mono", style: { fontWeight: 800 } }, fU(mu.uz)),
             React.createElement("td", { className: "mono", style: { fontWeight: 800 } }, fU(tot)),
             React.createElement("td", { className: "mono", style: { fontWeight: 800 } }, pc(mu.uz) + '%'))))),
-        React.createElement("div", { style: { fontSize: 11, color: '#8a8f9c', marginTop: 8 } }, "Bruto uren: eigen start\u2013eind per medewerker, anders MR-uren van de dienst (standaard 8 u). Zieken tellen niet mee.")), specKaart());
+        React.createElement("div", { style: { fontSize: 11, color: '#8a8f9c', marginTop: 8 } }, "Netto contracturen per dienst: medewerkerkaart \u2192 rooster-template \u2192 7:12; uitzend-plekken via netto per bureau (Roosterregels). Zieken tellen niet mee.")), specKaart());
     })(), React.createElement("div", {
       className: "card",
       style: {
