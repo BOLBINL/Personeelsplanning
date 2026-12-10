@@ -2566,6 +2566,13 @@ const NOW_WK = function () {
     jaar: t.getUTCFullYear()
   };
 }();
+function isoWeken(y) {
+  var d = new Date(Date.UTC(y, 11, 28));
+  var dn = (d.getUTCDay() + 6) % 7;
+  d.setUTCDate(d.getUTCDate() - dn + 3);
+  var w1 = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((d - w1) / 86400000 - 3 + (w1.getUTCDay() + 6) % 7) / 7);
+}
 function hhmmMin(t) {
   var p = String(t || '0:0').split(':');
   return (+p[0] || 0) * 60 + +(p[1] || 0);
@@ -4049,13 +4056,13 @@ function App() {
   useEffect(function () { var upd = function () { var el = document.querySelector('.mrsticky'); if (el) { try { document.documentElement.style.setProperty('--mrhead', el.offsetHeight + 'px'); } catch (e) {} } }; window.addEventListener('resize', upd); return function () { window.removeEventListener('resize', upd); }; }, []);
   const prevWeek = () => {
     if (week <= 1) {
-      setWeek(52);
       setJaar(jaar - 1);
+      setWeek(isoWeken(jaar - 1));
     } else setWeek(week - 1);
     setSel(null);
   };
   const nextWeek = () => {
-    if (week >= 52) {
+    if (week >= isoWeken(jaar)) {
       setWeek(1);
       setJaar(jaar + 1);
     } else setWeek(week + 1);
@@ -4411,7 +4418,7 @@ function App() {
       var _di = DAG_K.indexOf(pt[4]);
       var _pDagK, _pWk;
       if (_di > 0) { _pDagK = DAG_K[_di - 1]; _pWk = pt[3]; }
-      else { _pDagK = DAG_K[DAG_K.length - 1]; var _mm = String(pt[3]).match(/^(\d+)W(\d+)$/); if (_mm) { var _yy = +_mm[1], _ww = +_mm[2] - 1; if (_ww < 1) { _yy -= 1; _ww = 52; } _pWk = _yy + 'W' + _ww; } else { _pWk = pt[3]; } }
+      else { _pDagK = DAG_K[DAG_K.length - 1]; var _mm = String(pt[3]).match(/^(\d+)W(\d+)$/); if (_mm) { var _yy = +_mm[1], _ww = +_mm[2] - 1; if (_ww < 1) { _yy -= 1; _ww = isoWeken(_yy); } _pWk = _yy + 'W' + _ww; } else { _pWk = pt[3]; } }
       var _pnk = cellK(pt[0], pt[1], SHIFTS[SHIFTS.length - 1].id, _pWk, _pDagK);
       (plan[_pnk] || []).forEach(function (b) {
         if (b.ziek || b.geenAnker) return;
@@ -5135,8 +5142,8 @@ const buildMRDoc = function (opts) {
     let w = week - 1,
       y = jaar;
     if (w < 1) {
-      w = 52;
       y = jaar - 1;
+      w = isoWeken(y);
     }
     return y + 'W' + w;
   };
@@ -5272,7 +5279,7 @@ const buildMRDoc = function (opts) {
           const src = p[cellK(dept, line.lijn, sh.id, wkKey, 'ma')] || [];
           ['di', 'wo', 'do', 'vr'].forEach(dag => {
             const iso = isoOfDay(dag);
-            if (!gridShiften(line, dag, iso).some(function (s) { return s.id === sh.id; })) return; // alleen plakken op dagen/shiften die echt in SAP MR gepland staan
+            if (!shiftNorm(line, dag, iso, sh.id, isPubMR).runs) return; // alleen plakken waar de shift écht draait volgens SAP MR (basis/max aanwezig), net als het grid
             n[cellK(dept, line.lijn, sh.id, wkKey, dag)] = src.filter(a => {
               if (a.type !== 'vast' || !a.empId) return true;
               var e = employees.find(x => x.id === a.empId);
@@ -6551,7 +6558,7 @@ const buildMRDoc = function (opts) {
     className: "logo"
   }, React.createElement("img", { src: BL_LOGO, alt: "Biscuit International", style: { width: "100%", height: "auto", objectFit: "contain", display: "block" } })), React.createElement("h1", null, "Personeel planning "), React.createElement("div", {
     className: "cap"
-  }, "RobesonCconstantine"), React.createElement("div", { style: { fontSize: 9, color: "#8a8f9c", marginTop: 2, letterSpacing: ".3px" } }, "build 2026-12-09 · v178 · gate 50 — melding + keuze bij bezette afdeling (presence/lock)"), React.createElement("div", { style: { marginTop: 6 } }, _lockBlocked ? React.createElement("div", { style: { background: '#fde8ea', border: '1px solid #f0b4bb', borderRadius: 8, padding: '6px 8px', fontSize: 10.5, color: '#b02a37', lineHeight: 1.35 } }, "⚠ " + dept + " wordt bewerkt door " + ((lockHolder && lockHolder.by) || '?') + ((lockHolder && lockHolder.at) ? (' (sinds ' + _lockTime(lockHolder.at) + ')') : '') + " — opslaan geblokkeerd.", React.createElement("button", { className: "btn", style: { marginTop: 5, padding: '3px 8px', fontSize: 11 }, onClick: lockOvernemen }, "Toch overnemen")) : (lockMine ? React.createElement("div", { style: { fontSize: 10, color: '#059669', letterSpacing: '.2px' } }, "● jij bewerkt " + dept) : null))), React.createElement("nav", null, NAV_GROUPS.map(function (g) {
+  }, "RobesonCconstantine"), React.createElement("div", { style: { fontSize: 9, color: "#8a8f9c", marginTop: 2, letterSpacing: ".3px" } }, "build 2026-12-10 · v179 · fix week 53 (ISO) + kopieer-maandag alleen op MR-geplande shiften"), React.createElement("div", { style: { marginTop: 6 } }, _lockBlocked ? React.createElement("div", { style: { background: '#fde8ea', border: '1px solid #f0b4bb', borderRadius: 8, padding: '6px 8px', fontSize: 10.5, color: '#b02a37', lineHeight: 1.35 } }, "⚠ " + dept + " wordt bewerkt door " + ((lockHolder && lockHolder.by) || '?') + ((lockHolder && lockHolder.at) ? (' (sinds ' + _lockTime(lockHolder.at) + ')') : '') + " — opslaan geblokkeerd.", React.createElement("button", { className: "btn", style: { marginTop: 5, padding: '3px 8px', fontSize: 11 }, onClick: lockOvernemen }, "Toch overnemen")) : (lockMine ? React.createElement("div", { style: { fontSize: 10, color: '#059669', letterSpacing: '.2px' } }, "● jij bewerkt " + dept) : null))), React.createElement("nav", null, NAV_GROUPS.map(function (g) {
     return React.createElement(React.Fragment, { key: g[0] },
       React.createElement("div", { className: "nav-sec" }, g[0]),
       g[1].map(function (k) {
