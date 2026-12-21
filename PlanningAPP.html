@@ -3006,19 +3006,22 @@ const cellK = (d, l, s, wk, g) => [d, l, s, wk, g].join('|');
 let _u = 100;
 const uid = () => 'a' + Date.now().toString(36) + (++_u).toString(36);
 function dedupePgIds(arr) { var seen = {}; return (arr || []).map(function (p) { var id = p && p.id; if (!id || seen[id]) { id = uid(); } seen[id] = 1; return Object.assign({}, p, { id: id }); }); }
-const LS_PLAN = 'bl_plan_v4',
-  LS_CFG = 'bl_cfg_v4',
-  LS_AG = 'bl_ag_v4',
-  LS_PUB = 'bl_pub_v4',
-  LS_EMP = 'bl_emp_v4',
-  LS_RED = 'bl_red_v4',
-  LS_KP = 'bl_kp_v4',
-  LS_VT = 'bl_vt_v4',
-  LS_RR = 'bl_rr_v4',
-  LS_5P = 'bl_5p_v4',
-  LS_PG = 'bl_pg_v4',
-  LS_PUBMR = 'bl_pubmr_v4',
-  LS_WKOPM = 'bl_wkopm_v4';
+// Locatie-suffix: elke locatie heeft zijn eigen lokale cache (aanpak B). Wordt bij opstarten uit localStorage gelezen; wisselen van locatie herlaadt de pagina.
+var _L4 = '';
+try { var _lcRaw = (typeof localStorage !== 'undefined') ? localStorage.getItem('bl_locatie_v4') : null; if (_lcRaw) { var _lcVal = JSON.parse(_lcRaw); if (_lcVal) _L4 = '_' + String(_lcVal).replace(/[^A-Za-z0-9]/g, ''); } } catch (e) { _L4 = ''; }
+const LS_PLAN = 'bl_plan_v4' + _L4,
+  LS_CFG = 'bl_cfg_v4' + _L4,
+  LS_AG = 'bl_ag_v4' + _L4,
+  LS_PUB = 'bl_pub_v4' + _L4,
+  LS_EMP = 'bl_emp_v4' + _L4,
+  LS_RED = 'bl_red_v4' + _L4,
+  LS_KP = 'bl_kp_v4' + _L4,
+  LS_VT = 'bl_vt_v4' + _L4,
+  LS_RR = 'bl_rr_v4' + _L4,
+  LS_5P = 'bl_5p_v4' + _L4,
+  LS_PG = 'bl_pg_v4' + _L4,
+  LS_PUBMR = 'bl_pubmr_v4' + _L4,
+  LS_WKOPM = 'bl_wkopm_v4' + _L4;
 function lsGet(k, f) {
   try {
     var r = localStorage.getItem(k);
@@ -3625,6 +3628,18 @@ function App() {
     return function () { cancelAnimationFrame(_raf); window.removeEventListener('scroll', _onSc); };
   }, [view]);
   const [dept, setDept] = useState('Packaging');
+  const [landing, setLanding] = useState(() => { try { var _f = lsGet('bl_flows_v4', {}); return !!(_f && _f.partitie); } catch (e) { return false; } });
+  const [locatie, setLocatie] = useState(() => { try { return lsGet('bl_locatie_v4', null); } catch (e) { return null; } });
+  const [locaties, setLocaties] = useState(null);   // lijst van locaties (uit locaties.json), null = nog niet geladen
+  const locSlug = (l) => String(l || '').replace(/[^A-Za-z0-9]/g, '');
+  // Partitienamen zijn per locatie (aanpak B): config_<loc>, planning_<loc>_<afd>, lock_<loc>_<afd>.
+  const _pfx = () => locSlug(locatie);
+  const _pConfig = () => 'config_' + _pfx();
+  const _pPlan = (d) => 'planning_' + _pfx() + '_' + d;
+  const _pLock = (d) => 'lock_' + _pfx() + '_' + d;
+  const _verKey = (part) => 'bl_ver_' + part;
+  const kiesLocatie = (l) => { try { localStorage.setItem('bl_locatie_v4', JSON.stringify(l)); } catch (e) {} try { location.reload(); } catch (e) { setLocatie(l); } };
+  const wisselLocatie = () => { try { localStorage.removeItem('bl_locatie_v4'); } catch (e) {} try { location.reload(); } catch (e) { setLocatie(null); setLanding(true); } };
   const [beschAlleenAfd, setBeschAlleenAfd] = useState(true);
   const [week, setWeek] = useState(() => NOW_WK.week);
   const [jaar, setJaar] = useState(() => NOW_WK.jaar);
@@ -4198,18 +4213,18 @@ function App() {
     return out;
   };
   const buildPlanningBlob = (d) => ({
-    version: lsGet('bl_ver_planning_' + d, 0),
+    version: lsGet(_verKey(_pPlan(d)), 0),
     savedAt: new Date().toISOString(),
     savedBy: user,
-    partition: 'planning_' + d,
+    partition: _pPlan(d),
     afdeling: d,
     data: { plan: _filterByDept(plan, d), pub: _filterByDept(pub, d) }
   });
   const buildConfigBlob = () => ({
-    version: lsGet('bl_ver_config', 0),
+    version: lsGet(_verKey(_pConfig()), 0),
     savedAt: new Date().toISOString(),
     savedBy: user,
-    partition: 'config',
+    partition: _pConfig(),
     data: {
       cfg: cfg, mrAfd: mrAfd, productgroepen: productgroepen, agencies: agencies, bureauAfk: bureauAfk, ukgSched: ukgSched, printCfg: printCfg,
       redenen: redenen, kostplaatsen: kostplaatsen, verlofTypes: verlofTypes,
@@ -4222,10 +4237,10 @@ function App() {
     if (partitieAan) {   // Optie A: opslaan gaat via partities (config + eigen afdeling), nooit de oude hele-blob zonder partition
       var _d = (overrideBlob && overrideBlob.data) ? overrideBlob.data : null;
       var _cfgB = _d
-        ? { version: lsGet('bl_ver_config', 0), savedAt: new Date().toISOString(), savedBy: user, partition: 'config', data: { cfg: _d.cfg, mrAfd: _d.mrAfd, productgroepen: _d.productgroepen, agencies: _d.agencies, redenen: _d.redenen, kostplaatsen: _d.kostplaatsen, verlofTypes: _d.verlofTypes, skills: _d.skills, templates: _d.templates, mgrMails: _d.mgrMails, mailAfd: _d.mailAfd, weekOpm: _d.weekOpm, employees: _d.employees, pubMR: _d.pubMR } }
+        ? { version: lsGet(_verKey(_pConfig()), 0), savedAt: new Date().toISOString(), savedBy: user, partition: _pConfig(), data: { cfg: _d.cfg, mrAfd: _d.mrAfd, productgroepen: _d.productgroepen, agencies: _d.agencies, redenen: _d.redenen, kostplaatsen: _d.kostplaatsen, verlofTypes: _d.verlofTypes, skills: _d.skills, templates: _d.templates, mgrMails: _d.mgrMails, mailAfd: _d.mailAfd, weekOpm: _d.weekOpm, employees: _d.employees, pubMR: _d.pubMR } }
         : buildConfigBlob();
       var _plB = _d
-        ? { version: lsGet('bl_ver_planning_' + dept, 0), savedAt: new Date().toISOString(), savedBy: user, partition: 'planning_' + dept, afdeling: dept, data: { plan: _filterByDept(_d.plan || {}, dept), pub: _filterByDept(_d.pub || {}, dept) } }
+        ? { version: lsGet(_verKey(_pPlan(dept)), 0), savedAt: new Date().toISOString(), savedBy: user, partition: _pPlan(dept), afdeling: dept, data: { plan: _filterByDept(_d.plan || {}, dept), pub: _filterByDept(_d.pub || {}, dept) } }
         : buildPlanningBlob(dept);
       savePartition(_cfgB, stil);
       savePartition(_plB, stil);
@@ -4281,8 +4296,7 @@ function App() {
     if (!flow.save) { if (!stil) ping('Geen SAVE-flow URL ingesteld', 'warn'); return; }
     if (!blob || !blob.partition) { if (!stil) ping('Opslaan zonder partition-veld overgeslagen', 'warn'); return; }
     var part = blob.partition;
-    var verKey = part === 'config' ? 'bl_ver_config'
-      : (part.slice(0, 9) === 'planning_' ? 'bl_ver_planning_' + (blob.afdeling || part.slice(9)) : 'bl_ver_v4');
+    var verKey = _verKey(part);
     fetch(flow.save, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -4319,6 +4333,7 @@ function App() {
     _autoArm.current = true;
     ping('Lokale planning van ' + dept + ' opslaan naar SharePoint…');
     savePartition(buildPlanningBlob(dept), false, function (nv) {
+      _syncSig.current[dept] = JSON.stringify(_filterByDept(plan, dept));
       setLocalOnly(function (p) { var n = Object.assign({}, p); delete n[dept]; return n; });
       if (onOk) onOk(nv);
     });
@@ -4327,18 +4342,18 @@ function App() {
   // Packaging is voorgeladen door de opstart-laad; andere afdelingen worden geladen zodra je ze opent.
   const _deptLoaded = React.useRef({ Packaging: true });
   useEffect(function () {
-    if (!partitieAan || !flow.load) return;
+    if (!partitieAan || !flow.load || !locatie) return;
     if (_deptLoaded.current[dept]) return;
     _deptLoaded.current[dept] = true;
     laadPlanning(dept).catch(function () { _deptLoaded.current[dept] = false; });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dept, partitieAan, flow.load]);
+  }, [dept, partitieAan, flow.load, locatie]);
   // ── gate 50 — presence / zachte lock per afdeling ──────────────────────────
   const LOCK_STALE_MS = 150000, LOCK_HB_MS = 45000;
   const _lockVer = React.useRef(0);
   const _iHoldLock = React.useRef(false);
   const _lockPromptedFor = React.useRef('');
-  const _lockPart = function (d) { return 'lock_' + d; };
+  const _lockPart = function (d) { return _pLock(d); };
   const _lockStale = function (iso) { if (!iso) return true; var t = Date.parse(iso); return isNaN(t) || (Date.now() - t) > LOCK_STALE_MS; };
   const _lockTime = function (iso) { try { var d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } catch (e) { return ''; } };
   const _readLock = function (d) {
@@ -4360,7 +4375,7 @@ function App() {
     var d = dept; _readLock(d).then(function () { _writeLock(d, { by: user, at: new Date().toISOString() }).then(function (ok) { if (ok) { _iHoldLock.current = true; setLockMine(true); setLockHolder({ by: user, at: new Date().toISOString() }); _lockPromptedFor.current = ''; setLockPrompt(null); ping('Je hebt het bewerken van ' + d + ' overgenomen'); } }); });
   };
   useEffect(function () {
-    if (!partitieAan || !flow.load || !flow.save || !dept) { setLockHolder(null); setLockMine(false); return; }
+    if (landing || !locatie || !partitieAan || !flow.load || !flow.save || !dept) { setLockHolder(null); setLockMine(false); return; }
     var alive = true, hb = null, myDept = dept;
     var reflect = function (L) {
       if (!alive || !L) return;
@@ -4394,7 +4409,7 @@ function App() {
       alive = false; if (hb) clearInterval(hb);
       if (_iHoldLock.current && partitieAan && flow.save) { _iHoldLock.current = false; try { fetch(flow.save, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partition: _lockPart(myDept), version: _lockVer.current || 0, savedAt: new Date().toISOString(), savedBy: user, data: { by: '', at: '' } }) }); } catch (e) {} }
     };
-  }, [dept, partitieAan, flow.load, flow.save, user]);
+  }, [dept, partitieAan, flow.load, flow.save, user, landing, locatie]);
   const _lockBlocked = !!(lockHolder && lockHolder.by && !lockMine);
   useEffect(function () { setLockPrompt(null); _lockPromptedFor.current = ''; }, [dept]);
   const laadVanSharePoint = (guard) => {
@@ -4513,7 +4528,7 @@ function App() {
   };
   const laadPlanning = (d) => {
     if (!flow.load) return Promise.resolve();
-    return fetch(flow.load, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partition: 'planning_' + d, afdeling: d }) })
+    return fetch(flow.load, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partition: _pPlan(d), afdeling: d }) })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (j) {
         var dat = _deepUnwrap(j);
@@ -4523,27 +4538,42 @@ function App() {
         var lokCnt = Object.keys(lokaal || {}).filter(function (k) { return k.split('|')[0] === d; }).length;
         if (incCnt > 0) {
           _mergeByDept(setPlan, inc, d);
+          _syncSig.current[d] = JSON.stringify(_filterByDept(inc, d));   // baseline = cloud → openen/laden triggert géén opslag
           setLocalOnly(function (p) { var n = Object.assign({}, p); delete n[d]; return n; });
         } else if (lokCnt > 0) {
           // SharePoint heeft geen planning voor deze afdeling, maar lokaal wél → lokale planning NIET wissen, markeren als 'alleen lokaal'
           try { logAction('LAADGUARD_LOKAAL_BEHOUDEN', { afdeling: d, lokaal: lokCnt }); } catch (e) {}
+          _syncSig.current[d] = JSON.stringify(_filterByDept(lokaal, d));   // baseline = lokaal → openen pusht niets automatisch; herstel loopt via de 'Opslaan naar SharePoint'-knop
           setLocalOnly(function (p) { var n = Object.assign({}, p); n[d] = lokCnt; return n; });
         } else {
+          _syncSig.current[d] = '{}';
           setLocalOnly(function (p) { var n = Object.assign({}, p); delete n[d]; return n; });
         }
         if (dat && dat.pub && Object.keys(dat.pub).filter(function (k) { return k.split('|')[0] === d; }).length > 0) _mergeByDept(setPub, dat.pub, d);
-        if (j && j.version != null) { try { localStorage.setItem('bl_ver_planning_' + d, JSON.stringify(j.version)); } catch (e) {} }
+        if (j && j.version != null) { try { localStorage.setItem(_verKey(_pPlan(d)), JSON.stringify(j.version)); } catch (e) {} }
       });
   };
   const laadConfig = () => {
     if (!flow.load) return Promise.resolve();
-    return fetch(flow.load, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partition: 'config' }) })
+    return fetch(flow.load, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partition: _pConfig() }) })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (j) {
         var dat = _deepUnwrap(j);
         _applyConfig(dat);
-        if (j && j.version != null) { try { localStorage.setItem('bl_ver_config', JSON.stringify(j.version)); } catch (e) {} }
+        if (j && j.version != null) { try { localStorage.setItem(_verKey(_pConfig()), JSON.stringify(j.version)); } catch (e) {} }
       });
+  };
+  const laadLocaties = () => {
+    if (!flow.load) return Promise.resolve();
+    return fetch(flow.load, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ partition: 'locaties' }) })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var dat = _deepUnwrap(j);
+        var lijst = Array.isArray(dat) ? dat : (dat && Array.isArray(dat.locaties) ? dat.locaties : null);
+        if (lijst && lijst.length) setLocaties(lijst);
+        else setLocaties(['Broek op Langedijk']);   // fallback zolang locaties.json nog niet bestaat
+      })
+      .catch(function () { setLocaties(['Broek op Langedijk']); });
   };
   // === Gate + auto-config (appconfig.json) ===
   const applyAppConfig = (ac, stale) => {
@@ -4594,7 +4624,10 @@ function App() {
     if (flow && flow.load && flow.load.trim()) {
       setSyncInfo('Laden vanuit SharePoint…');
       if (partitieAan) {
-        Promise.all([laadConfig(), laadPlanning(dept)]).then(function () { _autoArm.current = true; setConflict(false); }).catch(function (e) { _autoArm.current = false; ping('Partitie-laden mislukt - opslaan geblokkeerd tot je opnieuw laadt: ' + e.message, 'block'); });
+        laadLocaties();
+        if (locatie) {
+          Promise.all([laadConfig(), laadPlanning(dept)]).then(function () { _autoArm.current = true; setConflict(false); }).catch(function (e) { _autoArm.current = false; ping('Partitie-laden mislukt - opslaan geblokkeerd tot je opnieuw laadt: ' + e.message, 'block'); });
+        }
       } else {
         laadVanSharePoint(true);              // guarded: overschrijft NIET als de cloud leger is dan lokaal
       }
@@ -6345,6 +6378,7 @@ const buildMRDoc = function (opts) {
   const _autoTimer = React.useRef(null);
   const _planTimer = React.useRef(null);
   const _cfgTimer = React.useRef(null);
+  const _syncSig = React.useRef({});   // per afdeling: handtekening van de laatst gesyncte planning (laden/opslaan). Alleen bij een afwijking wordt er opgeslagen.
   // Legacy auto-opslaan (één blob) — alleen actief als partitiemodus UIT staat.
   useEffect(() => {
     if (partitieAan) return;
@@ -6363,8 +6397,10 @@ const buildMRDoc = function (opts) {
     if (!_autoArm.current) return;
     if (!flow.save) return;
     if (Object.keys(_filterByDept(plan, dept)).length === 0) return;   // Guard 1: nooit een lege afdeling-planning over de cloud schrijven
+    var _sig = JSON.stringify(_filterByDept(plan, dept));
+    if (_syncSig.current[dept] === _sig) return;   // Guard 4: niets gewijzigd sinds de laatste sync → NIET opslaan (voorkomt save-op-openen/laden en de daaruit volgende versieconflicten)
     if (_planTimer.current) clearTimeout(_planTimer.current);
-    _planTimer.current = setTimeout(function () { savePartition(buildPlanningBlob(dept), true, function () { setLocalOnly(function (p) { var n = Object.assign({}, p); delete n[dept]; return n; }); }); }, 2500);
+    _planTimer.current = setTimeout(function () { savePartition(buildPlanningBlob(dept), true, function () { _syncSig.current[dept] = _sig; setLocalOnly(function (p) { var n = Object.assign({}, p); delete n[dept]; return n; }); }); }, 2500);
     return function () { if (_planTimer.current) clearTimeout(_planTimer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [plan, pub, dept, autoSave, partitieAan]);
@@ -7358,7 +7394,7 @@ const buildMRDoc = function (opts) {
     className: "logo"
   }, React.createElement("img", { src: BL_LOGO, alt: "Biscuit International", style: { width: "100%", height: "auto", objectFit: "contain", display: "block" } })), React.createElement("h1", null, "Personeelsplanning"), React.createElement("div", {
     className: "cap"
-  }, "Operations & Workforce"), React.createElement("div", { style: { fontSize: 9, color: "#8a8f9c", marginTop: 2, letterSpacing: ".3px" } }, "build 2026-12-10 · v183 · opslag-bewaking: lokale planning nooit wissen met lege cloud + 'Opslaan naar SharePoint' + export/publiceer-check"), React.createElement("div", { style: { marginTop: 6 } }, _lockBlocked ? React.createElement("div", { style: { background: 'rgba(233, 83, 29, 0.12)', border: '1px solid rgba(233, 83, 29, 0.35)', borderRadius: 8, padding: '6px 8px', fontSize: 10.5, color: '#e9531d', lineHeight: 1.35 } }, "⚠ " + dept + " wordt bewerkt door " + ((lockHolder && lockHolder.by) || '?') + ((lockHolder && lockHolder.at) ? (' (sinds ' + _lockTime(lockHolder.at) + ')') : '') + " — opslaan geblokkeerd.", React.createElement("button", { className: "btn", style: { marginTop: 5, padding: '3px 8px', fontSize: 11 }, onClick: lockOvernemen }, "Toch overnemen")) : (lockMine ? React.createElement("div", { style: { fontSize: 10, color: '#71962c', letterSpacing: '.2px' } }, "● jij bewerkt " + dept) : null))), React.createElement("nav", null, NAV_GROUPS.map(function (g) {
+  }, "Operations & Workforce"), React.createElement("div", { style: { fontSize: 9, color: "#8a8f9c", marginTop: 2, letterSpacing: ".3px" } }, "build 2026-12-17 · v186 · multi-locatie (aanpak B): locatiekeuze bij opstart + per-locatie config/planning/lock-partities"), React.createElement("div", { style: { marginTop: 6 } }, _lockBlocked ? React.createElement("div", { style: { background: 'rgba(233, 83, 29, 0.12)', border: '1px solid rgba(233, 83, 29, 0.35)', borderRadius: 8, padding: '6px 8px', fontSize: 10.5, color: '#e9531d', lineHeight: 1.35 } }, "⚠ " + dept + " wordt bewerkt door " + ((lockHolder && lockHolder.by) || '?') + ((lockHolder && lockHolder.at) ? (' (sinds ' + _lockTime(lockHolder.at) + ')') : '') + " — opslaan geblokkeerd.", React.createElement("button", { className: "btn", style: { marginTop: 5, padding: '3px 8px', fontSize: 11 }, onClick: lockOvernemen }, "Toch overnemen")) : (lockMine ? React.createElement("div", { style: { fontSize: 10, color: '#71962c', letterSpacing: '.2px' } }, "● jij bewerkt " + dept) : null))), React.createElement("nav", null, NAV_GROUPS.map(function (g) {
     return React.createElement(React.Fragment, { key: g[0] },
       React.createElement("div", { className: "nav-sec" }, g[0]),
       g[1].map(function (k) {
@@ -7576,10 +7612,12 @@ const buildMRDoc = function (opts) {
       className: "r"
     }, React.createElement("span", {
       className: "pill loc-pill",
-      title: "Locatie Broek op Langedijk"
+      title: "Locatie: " + (locatie || "\u2014") + " \u2014 klik om van locatie te wisselen",
+      onClick: function () { if (locatie) wisselLocatie(); },
+      style: { cursor: locatie ? 'pointer' : 'default' }
     }, React.createElement(I, {
-      n: "factory"
-    }), "Broek op Langedijk"), React.createElement("span", {
+      n: "location_on"
+    }), (locatie || "Broek op Langedijk")), React.createElement("span", {
       className: "userfield",
       title: userVerified ? "Automatisch ingelogd via Windows/M365" : "Handmatige naam (open via Start_BL_Planning.cmd voor automatische Windows-login)",
       style: userVerified ? { background: "rgba(113, 150, 44, 0.10)", borderColor: "rgba(113, 150, 44, 0.35)" } : {}
@@ -9789,7 +9827,31 @@ const buildMRDoc = function (opts) {
       importJSON(e.target.files[0]);
       e.target.value = '';
     }
-  }), React.createElement("input", { id: "pgImportInput", type: "file", accept: ".xls,.xlsx", style: { display: 'none' }, onChange: e => { importProductgroepenFile(e.target.files[0]); e.target.value = ''; } }), React.createElement("input", { id: "uzImportInput", type: "file", accept: ".xls,.xlsx", style: { display: 'none' }, onChange: e => { importUitzendFile(e.target.files[0]); e.target.value = ''; } }), ctxMenu ? React.createElement("div", { key: 'ctx-wrap' }, React.createElement("div", { onClick: function () { setCtxMenu(null); }, onContextMenu: function (e) { e.preventDefault(); setCtxMenu(null); }, style: { position: 'fixed', inset: 0, zIndex: 1400 } }), React.createElement("div", { onClick: function (e) { e.stopPropagation(); }, style: { position: 'fixed', zIndex: 1401, left: Math.max(6, Math.min(ctxMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 226)), top: Math.max(6, Math.min(ctxMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 260)), background: '#fff', borderRadius: 10, boxShadow: '0 10px 30px rgba(15,20,40,.3)', border: '1px solid #e6e8ee', width: 220, overflow: 'hidden', maxHeight: '70vh', overflowY: 'auto' } }, (function () { var a = (plan[ctxMenu.key] || []).find(function (x) { return x.id === ctxMenu.id; }); var e = a && a.empId ? employees.find(function (x) { return x.id === a.empId; }) : null; return React.createElement("div", { style: { padding: '8px 12px', fontSize: 11, fontWeight: 700, color: '#8a6d1f', background: '#f6e2b3' } }, e ? e.naam : (a && a.bureau) || 'Dienst'); })(), React.createElement("button", { onClick: function () { ctxBewerk(ctxMenu.key, ctxMenu.id); }, style: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", background: "transparent", cursor: "pointer", fontSize: 13, textAlign: "left" } }, React.createElement(I, { n: 'schedule' }), "Tijd bewerken"), (ctxMenu.type === 'vast' || ctxMenu.type === 'uitzend') ? React.createElement("button", { onClick: function () { ctxKopieer(ctxMenu.key, ctxMenu.id); }, style: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", background: "transparent", cursor: "pointer", fontSize: 13, textAlign: "left" } }, React.createElement(I, { n: 'content_copy' }), "Kopi\u00ebren") : null, React.createElement("div", { style: { padding: '8px 12px 4px', fontSize: 10, fontWeight: 700, color: '#8a8f9c', borderTop: '1px solid #eef0f4' } }, "Verplaats naar lijn"), (function () { var pt = ctxMenu.key.split('|'), dep = pt[0], dag = pt[4], iso = isoOfDay(dag); var lijnen = (cfg[dep] || []).filter(function (L) { return L.lijn !== pt[1] && dagShiften(L, dag, iso, isPubMR).length; }); if (!lijnen.length) return React.createElement("div", { style: { padding: '4px 12px 8px', fontSize: 11, color: '#b0b4c0' } }, "Geen andere lijn draait deze dag"); return React.createElement("div", null, lijnen.map(function (L) { return React.createElement("button", { key: L.lijn, onClick: function () { ctxVerplaats(ctxMenu.key, ctxMenu.id, L.lijn); }, style: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", background: "transparent", cursor: "pointer", fontSize: 13, textAlign: "left", fontWeight: 600 } }, React.createElement("span", { style: { width: 10, height: 10, borderRadius: 3, background: L.kleur || '#ccc', display: 'inline-block' } }), L.lijn); })); })(), React.createElement("button", { onClick: function () { remove(ctxMenu.key, ctxMenu.id); setCtxMenu(null); }, style: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", background: "transparent", cursor: "pointer", fontSize: 13, textAlign: "left", borderTop: '1px solid #eef0f4', color: '#e9531d' } }, React.createElement(I, { n: 'delete' }), "Verwijderen"))) : null, cellMenu && Object.keys(selCells).length ? React.createElement("div", { key: 'cellmenu-wrap' }, React.createElement("div", { onClick: function () { setCellMenu(null); }, style: { position: 'fixed', inset: 0, zIndex: 1200 } }), React.createElement("div", { onClick: function (ev) { ev.stopPropagation(); }, style: { position: 'fixed', zIndex: 1201, left: Math.min(cellMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 220), top: Math.min(cellMenu.y + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 150), background: '#fff', borderRadius: 10, boxShadow: '0 8px 28px rgba(15,20,40,.28)', border: '1px solid #e6e8ee', width: 210, overflow: 'hidden' } }, React.createElement("div", { style: { padding: '8px 12px', fontSize: 11, fontWeight: 700, color: '#8a6d1f', background: '#f6e2b3' } }, Object.keys(selCells).length + " cellen geselecteerd"), React.createElement("button", { onClick: function () { setCellMenu(null); setMultiPick(true); }, style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '10px 12px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 13, textAlign: 'left' } }, React.createElement(I, { n: 'person_add' }), "Medewerker inplannen"), React.createElement("button", { onClick: function () { setSelCells({}); setCellMenu(null); }, style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '10px 12px', border: 'none', borderTop: '1px solid #eef0f4', background: 'transparent', cursor: 'pointer', fontSize: 12, color: '#8a8f9c', textAlign: 'left' } }, "Selectie wissen"))) : null, multiPick ? React.createElement("div", { onClick: function () { setMultiPick(false); }, style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1300 } }, React.createElement("div", { className: "card", onClick: function (ev) { ev.stopPropagation(); }, style: { padding: 18, width: 400, maxWidth: '94vw', maxHeight: '86vh', display: 'flex', flexDirection: 'column' } }, React.createElement("h3", { style: { margin: '0 0 4px' } }, "Inplannen op " + Object.keys(selCells).length + " cellen"), React.createElement("div", { style: { fontSize: 12, color: '#5b6070', marginBottom: 10 } }, "Dagen waarop de persoon niet kan (verlof, ziek, geen werkdag of al gepland) worden overgeslagen."), React.createElement("div", { className: "search", style: { marginBottom: 8 } }, React.createElement(I, { n: 'search' }), React.createElement("input", { value: multiZoek, onChange: function (ev) { setMultiZoek(ev.target.value); }, placeholder: "Zoek naam of vaardigheid\u2026" })), (function () { var seen = {}, lst = []; Object.keys(selCells).forEach(function (k) { (eligibleForCell(k) || []).forEach(function (e) { if (!seen[e.id]) { seen[e.id] = 1; lst.push(e); } }); }); var q = multiZoek.toLowerCase().trim(); if (q) lst = lst.filter(function (e) { return (e.naam || '').toLowerCase().indexOf(q) >= 0 || (e.skills || []).join(' ').toLowerCase().indexOf(q) >= 0 || (e.functie || e.rol || '').toLowerCase().indexOf(q) >= 0; }); return React.createElement("div", { style: { overflowY: 'auto', flex: '1 1 auto', minHeight: 0 } }, lst.length ? lst.map(function (e) { return React.createElement("div", { key: e.id, className: "srow-item", onClick: function () { planMeerdere(e.id); } }, React.createElement("div", { style: { display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 } }, React.createElement("div", { className: "av" }, e.ini), React.createElement("div", { style: { minWidth: 0 } }, React.createElement("div", { style: { fontWeight: 700 } }, e.naam), React.createElement("div", { className: "rol" }, e.functie || e.rol))), React.createElement(I, { n: 'add' })); }) : React.createElement("div", { style: { fontSize: 12, color: '#8a8f9c', padding: '10px 2px' } }, "Geen geschikte medewerkers voor de geselecteerde cellen.")); })(), React.createElement("button", { className: "btn", style: { marginTop: 12 }, onClick: function () { setMultiPick(false); } }, "Sluiten"))) : null, selMenu && selN ? React.createElement("div", { key: 'selmenu-wrap' }, React.createElement("div", { onClick: function () { setSelMenu(null); }, style: { position: 'fixed', inset: 0, zIndex: 1200 } }), React.createElement("div", { onClick: function (ev) { ev.stopPropagation(); }, style: { position: 'fixed', zIndex: 1201, left: Math.min(selMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 210), top: Math.min(selMenu.y + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 190), background: '#fff', borderRadius: 10, boxShadow: '0 8px 28px rgba(15,20,40,.28)', border: '1px solid #e6e8ee', width: 200, overflow: 'hidden' } }, React.createElement("div", { style: { padding: '8px 12px', fontSize: 11, fontWeight: 700, color: '#8a6d1f', background: '#f6e2b3' } }, selN + " geselecteerd"), [{ n: 'content_copy', t: 'Kopi\u00ebren', f: function () { kopieerSelectie(); setSelMenu(null); } }, { n: 'schedule', t: 'Tijd aanpassen', f: function () { setBulkTijd({ start: '06:00', eind: berekenEindtijd('06:00', '7:12', '1:03') }); setSelMenu(null); } }, { n: 'delete', t: 'Verwijderen', f: function () { verwijderSelectie(); setSelMenu(null); } }].map(function (it) { return React.createElement("button", { key: it.t, onClick: it.f, style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '10px 12px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 13, textAlign: 'left' } }, React.createElement(I, { n: it.n }), it.t); }), React.createElement("button", { onClick: function () { setSelChips({}); setSelMenu(null); }, style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '10px 12px', border: 'none', borderTop: '1px solid #eef0f4', background: 'transparent', cursor: 'pointer', fontSize: 12, color: '#8a8f9c', textAlign: 'left' } }, "Selectie wissen"))) : null, (selN > 0 || klembord.length > 0) ? React.createElement("div", { key: "floatbar", onClick: function (ev) { ev.stopPropagation(); }, style: { position: "fixed", left: "50%", bottom: 20, transform: "translateX(-50%)", zIndex: 850, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "center", background: "#0f1428", color: "#fff", borderRadius: 999, padding: "8px 10px 8px 16px", boxShadow: "0 10px 30px rgba(15,20,40,.35)", maxWidth: "94vw" } }, selN > 0 ? React.createElement("span", { key: "s1", style: { fontWeight: 700, fontSize: 13 } }, selN + " geselecteerd") : null, selN > 0 ? React.createElement("button", { key: "s2", className: "btn", style: { padding: "6px 12px" }, onClick: kopieerSelectie }, React.createElement(I, { n: "content_copy" }), "Kopi\u00ebren") : null, selN > 0 ? React.createElement("button", { key: "s3", className: "btn", style: { padding: "6px 12px", color: "#e9531d" }, onClick: verwijderSelectie }, React.createElement(I, { n: "delete" }), "Verwijderen") : null, selN > 0 ? React.createElement("button", { key: "s4", title: "Selectie wissen", style: { width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(255,255,255,.16)", color: "#fff", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }, onClick: function () { setSelChips({}); } }, React.createElement(I, { n: "close" })) : null, (selN > 0 && klembord.length > 0) ? React.createElement("span", { key: "sep", style: { width: 1, height: 22, background: "rgba(255,255,255,.22)", margin: "0 2px" } }) : null, klembord.length > 0 ? React.createElement("span", { key: "k1", style: { display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 13 } }, React.createElement(I, { n: "content_paste" }), klembord.length + " op klembord \u2014 tik een cel") : null, klembord.length > 0 ? React.createElement("button", { key: "k2", title: "Plak-modus stoppen", style: { width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(255,255,255,.16)", color: "#fff", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }, onClick: function () { setKlembord([]); } }, React.createElement(I, { n: "close" })) : null) : null, bulkTijd ? React.createElement("div", { onClick: function () { setBulkTijd(null); }, style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1300 } }, React.createElement("div", { onClick: function (ev) { ev.stopPropagation(); }, style: { background: '#fff', borderRadius: 12, padding: 20, width: 340, maxWidth: '92vw' } }, React.createElement("h3", { style: { margin: '0 0 4px' } }, "Tijd aanpassen"), React.createElement("div", { style: { fontSize: 12, color: '#5b6070', marginBottom: 12 } }, selN + " geselecteerde diensten krijgen deze tijden."), React.createElement("label", { className: "efld" }, "Starttijd", React.createElement("input", { className: "cin", type: "time", value: bulkTijd.start, onChange: function (ev) { var st = ev.target.value; setBulkTijd({ start: st, eind: berekenEindtijd(st, '7:12', '1:03') }); } })), React.createElement("label", { className: "efld", style: { marginTop: 10 } }, "Eindtijd", React.createElement("input", { className: "cin", type: "time", value: bulkTijd.eind || '', onChange: function (ev) { setBulkTijd(Object.assign({}, bulkTijd, { eind: ev.target.value })); } })), React.createElement("div", { style: { display: 'flex', gap: 8, marginTop: 14 } }, React.createElement("button", { className: "btn gold", style: { flex: 1, justifyContent: 'center' }, onClick: bulkTijdToepassen }, "Toepassen"), React.createElement("button", { className: "btn", onClick: function () { setBulkTijd(null); } }, "Annuleren")))) : null, printDesigner ? pdModal() : null, plakVraag ? React.createElement("div", { onClick: () => setPlakVraag(null), style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1360 } }, React.createElement("div", { className: "card", onClick: function (ev) { ev.stopPropagation(); }, style: { padding: 20, width: 420, maxWidth: '94vw' } }, React.createElement("h3", { style: { margin: '0 0 8px' } }, "Welke tijd bij plakken?"), React.createElement("div", { style: { fontSize: 13, color: '#5b6070', marginBottom: 14 } }, "Neem de gekopieerde tijden over (vastgezet met slot), of laat de overdracht-tijd berekenen op de doeldag?"), React.createElement("div", { style: { display: 'flex', gap: 8 } }, React.createElement("button", { className: "btn gold", style: { flex: 1, justifyContent: 'center' }, onClick: function () { var k = plakVraag.key; setPlakTijdKeuze('kopie'); setPlakVraag(null); plakOpCel(k, true); } }, "Gekopieerde tijd"), React.createElement("button", { className: "btn", style: { flex: 1, justifyContent: 'center' }, onClick: function () { var k = plakVraag.key; setPlakTijdKeuze('overdracht'); setPlakVraag(null); plakOpCel(k, false); } }, "Overdracht-tijd")), React.createElement("div", { style: { fontSize: 11, color: '#8a8f9c', marginTop: 10 } }, "Je keuze geldt voor de rest van dit klembord (tot je opnieuw kopieert)."))) : null, overMaxGate ? React.createElement("div", { onClick: () => setOverMaxGate(null), style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1350 } }, React.createElement("div", { className: "card", onClick: function (ev) { ev.stopPropagation(); }, style: { padding: 20, width: 560, maxWidth: '94vw', maxHeight: '86vh', overflowY: 'auto' } }, React.createElement("h3", { style: { margin: '0 0 6px' } }, "Over-norm bevestigen"), React.createElement("div", { style: { fontSize: 13, color: '#5b6070', marginBottom: 12 } }, overMaxGate.length + " medewerker(s) staan boven de norm. Geef per persoon een reden en akkordeer om te publiceren."), overMaxGate.map(function (it, idx) { return React.createElement("div", { key: idx, style: { border: '1px solid rgba(249, 184, 99, 0.55)', background: '#fff8e1', borderRadius: 8, padding: '8px 10px', marginBottom: 8 } }, React.createElement("div", { style: { fontSize: 13, fontWeight: 700, marginBottom: 4 } }, it.naam), React.createElement("div", { style: { fontSize: 11, color: '#8a5200', marginBottom: 6 } }, it.dag + " · " + it.lijn + " · " + it.shift), React.createElement("input", { className: "cin", list: "omredenen", value: it.reden, placeholder: "Reden (bv. Re-integratie, Extra order)", onChange: function (e) { var vv = overMaxGate.slice(); vv[idx] = Object.assign({}, vv[idx], { reden: e.target.value }); setOverMaxGate(vv); }, style: { width: '100%' } })); }), React.createElement("datalist", { id: "omredenen" }, (redenen || []).map(function (r, i) { var _rv = (typeof r === 'string') ? r : (r && (r.naam || r.label || r.reden) || ''); return React.createElement("option", { key: i, value: _rv }); })), React.createElement("div", { style: { display: 'flex', gap: 8, marginTop: 10 } }, React.createElement("button", { className: "btn gold", style: { flex: 1, justifyContent: 'center' }, onClick: akkoordPublish }, "Akkoord & publiceren"), React.createElement("button", { className: "btn", onClick: function () { setOverMaxGate(null); } }, "Annuleren")))) : null, saveGate ? React.createElement("div", { style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1600, padding: 16 } },
+  }), React.createElement("input", { id: "pgImportInput", type: "file", accept: ".xls,.xlsx", style: { display: 'none' }, onChange: e => { importProductgroepenFile(e.target.files[0]); e.target.value = ''; } }), React.createElement("input", { id: "uzImportInput", type: "file", accept: ".xls,.xlsx", style: { display: 'none' }, onChange: e => { importUitzendFile(e.target.files[0]); e.target.value = ''; } }), ctxMenu ? React.createElement("div", { key: 'ctx-wrap' }, React.createElement("div", { onClick: function () { setCtxMenu(null); }, onContextMenu: function (e) { e.preventDefault(); setCtxMenu(null); }, style: { position: 'fixed', inset: 0, zIndex: 1400 } }), React.createElement("div", { onClick: function (e) { e.stopPropagation(); }, style: { position: 'fixed', zIndex: 1401, left: Math.max(6, Math.min(ctxMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 226)), top: Math.max(6, Math.min(ctxMenu.y, (typeof window !== 'undefined' ? window.innerHeight : 800) - 260)), background: '#fff', borderRadius: 10, boxShadow: '0 10px 30px rgba(15,20,40,.3)', border: '1px solid #e6e8ee', width: 220, overflow: 'hidden', maxHeight: '70vh', overflowY: 'auto' } }, (function () { var a = (plan[ctxMenu.key] || []).find(function (x) { return x.id === ctxMenu.id; }); var e = a && a.empId ? employees.find(function (x) { return x.id === a.empId; }) : null; return React.createElement("div", { style: { padding: '8px 12px', fontSize: 11, fontWeight: 700, color: '#8a6d1f', background: '#f6e2b3' } }, e ? e.naam : (a && a.bureau) || 'Dienst'); })(), React.createElement("button", { onClick: function () { ctxBewerk(ctxMenu.key, ctxMenu.id); }, style: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", background: "transparent", cursor: "pointer", fontSize: 13, textAlign: "left" } }, React.createElement(I, { n: 'schedule' }), "Tijd bewerken"), (ctxMenu.type === 'vast' || ctxMenu.type === 'uitzend') ? React.createElement("button", { onClick: function () { ctxKopieer(ctxMenu.key, ctxMenu.id); }, style: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", background: "transparent", cursor: "pointer", fontSize: 13, textAlign: "left" } }, React.createElement(I, { n: 'content_copy' }), "Kopi\u00ebren") : null, React.createElement("div", { style: { padding: '8px 12px 4px', fontSize: 10, fontWeight: 700, color: '#8a8f9c', borderTop: '1px solid #eef0f4' } }, "Verplaats naar lijn"), (function () { var pt = ctxMenu.key.split('|'), dep = pt[0], dag = pt[4], iso = isoOfDay(dag); var lijnen = (cfg[dep] || []).filter(function (L) { return L.lijn !== pt[1] && dagShiften(L, dag, iso, isPubMR).length; }); if (!lijnen.length) return React.createElement("div", { style: { padding: '4px 12px 8px', fontSize: 11, color: '#b0b4c0' } }, "Geen andere lijn draait deze dag"); return React.createElement("div", null, lijnen.map(function (L) { return React.createElement("button", { key: L.lijn, onClick: function () { ctxVerplaats(ctxMenu.key, ctxMenu.id, L.lijn); }, style: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", background: "transparent", cursor: "pointer", fontSize: 13, textAlign: "left", fontWeight: 600 } }, React.createElement("span", { style: { width: 10, height: 10, borderRadius: 3, background: L.kleur || '#ccc', display: 'inline-block' } }), L.lijn); })); })(), React.createElement("button", { onClick: function () { remove(ctxMenu.key, ctxMenu.id); setCtxMenu(null); }, style: { display: "flex", alignItems: "center", gap: 8, width: "100%", padding: "10px 12px", border: "none", background: "transparent", cursor: "pointer", fontSize: 13, textAlign: "left", borderTop: '1px solid #eef0f4', color: '#e9531d' } }, React.createElement(I, { n: 'delete' }), "Verwijderen"))) : null, cellMenu && Object.keys(selCells).length ? React.createElement("div", { key: 'cellmenu-wrap' }, React.createElement("div", { onClick: function () { setCellMenu(null); }, style: { position: 'fixed', inset: 0, zIndex: 1200 } }), React.createElement("div", { onClick: function (ev) { ev.stopPropagation(); }, style: { position: 'fixed', zIndex: 1201, left: Math.min(cellMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 220), top: Math.min(cellMenu.y + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 150), background: '#fff', borderRadius: 10, boxShadow: '0 8px 28px rgba(15,20,40,.28)', border: '1px solid #e6e8ee', width: 210, overflow: 'hidden' } }, React.createElement("div", { style: { padding: '8px 12px', fontSize: 11, fontWeight: 700, color: '#8a6d1f', background: '#f6e2b3' } }, Object.keys(selCells).length + " cellen geselecteerd"), React.createElement("button", { onClick: function () { setCellMenu(null); setMultiPick(true); }, style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '10px 12px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 13, textAlign: 'left' } }, React.createElement(I, { n: 'person_add' }), "Medewerker inplannen"), React.createElement("button", { onClick: function () { setSelCells({}); setCellMenu(null); }, style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '10px 12px', border: 'none', borderTop: '1px solid #eef0f4', background: 'transparent', cursor: 'pointer', fontSize: 12, color: '#8a8f9c', textAlign: 'left' } }, "Selectie wissen"))) : null, multiPick ? React.createElement("div", { onClick: function () { setMultiPick(false); }, style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1300 } }, React.createElement("div", { className: "card", onClick: function (ev) { ev.stopPropagation(); }, style: { padding: 18, width: 400, maxWidth: '94vw', maxHeight: '86vh', display: 'flex', flexDirection: 'column' } }, React.createElement("h3", { style: { margin: '0 0 4px' } }, "Inplannen op " + Object.keys(selCells).length + " cellen"), React.createElement("div", { style: { fontSize: 12, color: '#5b6070', marginBottom: 10 } }, "Dagen waarop de persoon niet kan (verlof, ziek, geen werkdag of al gepland) worden overgeslagen."), React.createElement("div", { className: "search", style: { marginBottom: 8 } }, React.createElement(I, { n: 'search' }), React.createElement("input", { value: multiZoek, onChange: function (ev) { setMultiZoek(ev.target.value); }, placeholder: "Zoek naam of vaardigheid\u2026" })), (function () { var seen = {}, lst = []; Object.keys(selCells).forEach(function (k) { (eligibleForCell(k) || []).forEach(function (e) { if (!seen[e.id]) { seen[e.id] = 1; lst.push(e); } }); }); var q = multiZoek.toLowerCase().trim(); if (q) lst = lst.filter(function (e) { return (e.naam || '').toLowerCase().indexOf(q) >= 0 || (e.skills || []).join(' ').toLowerCase().indexOf(q) >= 0 || (e.functie || e.rol || '').toLowerCase().indexOf(q) >= 0; }); return React.createElement("div", { style: { overflowY: 'auto', flex: '1 1 auto', minHeight: 0 } }, lst.length ? lst.map(function (e) { return React.createElement("div", { key: e.id, className: "srow-item", onClick: function () { planMeerdere(e.id); } }, React.createElement("div", { style: { display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 } }, React.createElement("div", { className: "av" }, e.ini), React.createElement("div", { style: { minWidth: 0 } }, React.createElement("div", { style: { fontWeight: 700 } }, e.naam), React.createElement("div", { className: "rol" }, e.functie || e.rol))), React.createElement(I, { n: 'add' })); }) : React.createElement("div", { style: { fontSize: 12, color: '#8a8f9c', padding: '10px 2px' } }, "Geen geschikte medewerkers voor de geselecteerde cellen.")); })(), React.createElement("button", { className: "btn", style: { marginTop: 12 }, onClick: function () { setMultiPick(false); } }, "Sluiten"))) : null, selMenu && selN ? React.createElement("div", { key: 'selmenu-wrap' }, React.createElement("div", { onClick: function () { setSelMenu(null); }, style: { position: 'fixed', inset: 0, zIndex: 1200 } }), React.createElement("div", { onClick: function (ev) { ev.stopPropagation(); }, style: { position: 'fixed', zIndex: 1201, left: Math.min(selMenu.x, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 210), top: Math.min(selMenu.y + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 190), background: '#fff', borderRadius: 10, boxShadow: '0 8px 28px rgba(15,20,40,.28)', border: '1px solid #e6e8ee', width: 200, overflow: 'hidden' } }, React.createElement("div", { style: { padding: '8px 12px', fontSize: 11, fontWeight: 700, color: '#8a6d1f', background: '#f6e2b3' } }, selN + " geselecteerd"), [{ n: 'content_copy', t: 'Kopi\u00ebren', f: function () { kopieerSelectie(); setSelMenu(null); } }, { n: 'schedule', t: 'Tijd aanpassen', f: function () { setBulkTijd({ start: '06:00', eind: berekenEindtijd('06:00', '7:12', '1:03') }); setSelMenu(null); } }, { n: 'delete', t: 'Verwijderen', f: function () { verwijderSelectie(); setSelMenu(null); } }].map(function (it) { return React.createElement("button", { key: it.t, onClick: it.f, style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '10px 12px', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 13, textAlign: 'left' } }, React.createElement(I, { n: it.n }), it.t); }), React.createElement("button", { onClick: function () { setSelChips({}); setSelMenu(null); }, style: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '10px 12px', border: 'none', borderTop: '1px solid #eef0f4', background: 'transparent', cursor: 'pointer', fontSize: 12, color: '#8a8f9c', textAlign: 'left' } }, "Selectie wissen"))) : null, (selN > 0 || klembord.length > 0) ? React.createElement("div", { key: "floatbar", onClick: function (ev) { ev.stopPropagation(); }, style: { position: "fixed", left: "50%", bottom: 20, transform: "translateX(-50%)", zIndex: 850, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", justifyContent: "center", background: "#0f1428", color: "#fff", borderRadius: 999, padding: "8px 10px 8px 16px", boxShadow: "0 10px 30px rgba(15,20,40,.35)", maxWidth: "94vw" } }, selN > 0 ? React.createElement("span", { key: "s1", style: { fontWeight: 700, fontSize: 13 } }, selN + " geselecteerd") : null, selN > 0 ? React.createElement("button", { key: "s2", className: "btn", style: { padding: "6px 12px" }, onClick: kopieerSelectie }, React.createElement(I, { n: "content_copy" }), "Kopi\u00ebren") : null, selN > 0 ? React.createElement("button", { key: "s3", className: "btn", style: { padding: "6px 12px", color: "#e9531d" }, onClick: verwijderSelectie }, React.createElement(I, { n: "delete" }), "Verwijderen") : null, selN > 0 ? React.createElement("button", { key: "s4", title: "Selectie wissen", style: { width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(255,255,255,.16)", color: "#fff", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }, onClick: function () { setSelChips({}); } }, React.createElement(I, { n: "close" })) : null, (selN > 0 && klembord.length > 0) ? React.createElement("span", { key: "sep", style: { width: 1, height: 22, background: "rgba(255,255,255,.22)", margin: "0 2px" } }) : null, klembord.length > 0 ? React.createElement("span", { key: "k1", style: { display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 13 } }, React.createElement(I, { n: "content_paste" }), klembord.length + " op klembord \u2014 tik een cel") : null, klembord.length > 0 ? React.createElement("button", { key: "k2", title: "Plak-modus stoppen", style: { width: 32, height: 32, borderRadius: "50%", border: "none", background: "rgba(255,255,255,.16)", color: "#fff", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" }, onClick: function () { setKlembord([]); } }, React.createElement(I, { n: "close" })) : null) : null, bulkTijd ? React.createElement("div", { onClick: function () { setBulkTijd(null); }, style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1300 } }, React.createElement("div", { onClick: function (ev) { ev.stopPropagation(); }, style: { background: '#fff', borderRadius: 12, padding: 20, width: 340, maxWidth: '92vw' } }, React.createElement("h3", { style: { margin: '0 0 4px' } }, "Tijd aanpassen"), React.createElement("div", { style: { fontSize: 12, color: '#5b6070', marginBottom: 12 } }, selN + " geselecteerde diensten krijgen deze tijden."), React.createElement("label", { className: "efld" }, "Starttijd", React.createElement("input", { className: "cin", type: "time", value: bulkTijd.start, onChange: function (ev) { var st = ev.target.value; setBulkTijd({ start: st, eind: berekenEindtijd(st, '7:12', '1:03') }); } })), React.createElement("label", { className: "efld", style: { marginTop: 10 } }, "Eindtijd", React.createElement("input", { className: "cin", type: "time", value: bulkTijd.eind || '', onChange: function (ev) { setBulkTijd(Object.assign({}, bulkTijd, { eind: ev.target.value })); } })), React.createElement("div", { style: { display: 'flex', gap: 8, marginTop: 14 } }, React.createElement("button", { className: "btn gold", style: { flex: 1, justifyContent: 'center' }, onClick: bulkTijdToepassen }, "Toepassen"), React.createElement("button", { className: "btn", onClick: function () { setBulkTijd(null); } }, "Annuleren")))) : null, printDesigner ? pdModal() : null, plakVraag ? React.createElement("div", { onClick: () => setPlakVraag(null), style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1360 } }, React.createElement("div", { className: "card", onClick: function (ev) { ev.stopPropagation(); }, style: { padding: 20, width: 420, maxWidth: '94vw' } }, React.createElement("h3", { style: { margin: '0 0 8px' } }, "Welke tijd bij plakken?"), React.createElement("div", { style: { fontSize: 13, color: '#5b6070', marginBottom: 14 } }, "Neem de gekopieerde tijden over (vastgezet met slot), of laat de overdracht-tijd berekenen op de doeldag?"), React.createElement("div", { style: { display: 'flex', gap: 8 } }, React.createElement("button", { className: "btn gold", style: { flex: 1, justifyContent: 'center' }, onClick: function () { var k = plakVraag.key; setPlakTijdKeuze('kopie'); setPlakVraag(null); plakOpCel(k, true); } }, "Gekopieerde tijd"), React.createElement("button", { className: "btn", style: { flex: 1, justifyContent: 'center' }, onClick: function () { var k = plakVraag.key; setPlakTijdKeuze('overdracht'); setPlakVraag(null); plakOpCel(k, false); } }, "Overdracht-tijd")), React.createElement("div", { style: { fontSize: 11, color: '#8a8f9c', marginTop: 10 } }, "Je keuze geldt voor de rest van dit klembord (tot je opnieuw kopieert)."))) : null, overMaxGate ? React.createElement("div", { onClick: () => setOverMaxGate(null), style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1350 } }, React.createElement("div", { className: "card", onClick: function (ev) { ev.stopPropagation(); }, style: { padding: 20, width: 560, maxWidth: '94vw', maxHeight: '86vh', overflowY: 'auto' } }, React.createElement("h3", { style: { margin: '0 0 6px' } }, "Over-norm bevestigen"), React.createElement("div", { style: { fontSize: 13, color: '#5b6070', marginBottom: 12 } }, overMaxGate.length + " medewerker(s) staan boven de norm. Geef per persoon een reden en akkordeer om te publiceren."), overMaxGate.map(function (it, idx) { return React.createElement("div", { key: idx, style: { border: '1px solid rgba(249, 184, 99, 0.55)', background: '#fff8e1', borderRadius: 8, padding: '8px 10px', marginBottom: 8 } }, React.createElement("div", { style: { fontSize: 13, fontWeight: 700, marginBottom: 4 } }, it.naam), React.createElement("div", { style: { fontSize: 11, color: '#8a5200', marginBottom: 6 } }, it.dag + " · " + it.lijn + " · " + it.shift), React.createElement("input", { className: "cin", list: "omredenen", value: it.reden, placeholder: "Reden (bv. Re-integratie, Extra order)", onChange: function (e) { var vv = overMaxGate.slice(); vv[idx] = Object.assign({}, vv[idx], { reden: e.target.value }); setOverMaxGate(vv); }, style: { width: '100%' } })); }), React.createElement("datalist", { id: "omredenen" }, (redenen || []).map(function (r, i) { var _rv = (typeof r === 'string') ? r : (r && (r.naam || r.label || r.reden) || ''); return React.createElement("option", { key: i, value: _rv }); })), React.createElement("div", { style: { display: 'flex', gap: 8, marginTop: 10 } }, React.createElement("button", { className: "btn gold", style: { flex: 1, justifyContent: 'center' }, onClick: akkoordPublish }, "Akkoord & publiceren"), React.createElement("button", { className: "btn", onClick: function () { setOverMaxGate(null); } }, "Annuleren")))) : null, (partitieAan && (!locatie || landing)) ? React.createElement("div", { style: { position: 'fixed', inset: 0, background: 'linear-gradient(135deg,#19203b,#2a3356)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 4000, padding: 20 } },
+  React.createElement("div", { className: "card", style: { padding: 28, width: 540, maxWidth: '94vw', textAlign: 'center' } },
+    React.createElement("div", { style: { fontSize: 11, fontWeight: 700, letterSpacing: 1.5, color: '#71962c', marginBottom: 6 } }, "BL PLANNING" + (locatie ? " \u00b7 " + String(locatie).toUpperCase() : "")),
+    (!locatie
+      ? React.createElement(React.Fragment, null,
+          React.createElement("h2", { style: { margin: '0 0 6px', color: '#19203b' } }, "Kies je locatie"),
+          React.createElement("div", { style: { fontSize: 13, color: '#5b6070', marginBottom: 20, lineHeight: 1.5 } }, "Kies de locatie waar je werkt. Je ziet daarna alleen de afdelingen en medewerkers van die locatie."),
+          (locaties ? React.createElement("div", { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 } },
+            locaties.map(function (l) {
+              return React.createElement("button", { key: l, className: "btn", style: { justifyContent: 'center', padding: '16px', fontSize: 15, fontWeight: 700 }, onClick: function () { kiesLocatie(l); } },
+                React.createElement(I, { n: 'location_on' }), React.createElement("span", null, l));
+            })
+          ) : React.createElement("div", { style: { fontSize: 13, color: '#8a8f9c', padding: '24px 0' } }, "Locaties laden\u2026")))
+      : React.createElement(React.Fragment, null,
+          React.createElement("h2", { style: { margin: '0 0 6px', color: '#19203b' } }, "Kies je afdeling"),
+          React.createElement("div", { style: { fontSize: 13, color: '#5b6070', marginBottom: 20, lineHeight: 1.5 } }, "Kies de afdeling binnen " + locatie + " waar je aan werkt. Zo open je alleen jouw afdeling en krijg je geen meldingen van afdelingen waar je niet bent."),
+          (Object.keys(cfg || {}).length ? React.createElement("div", { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 } },
+            Object.keys(cfg).map(function (d) {
+              return React.createElement("button", { key: d, className: "btn", style: { justifyContent: 'space-between', padding: '15px 16px', fontSize: 15, fontWeight: 700 }, onClick: function () { setDept(d); setLanding(false); } },
+                React.createElement("span", { style: { display: 'flex', alignItems: 'center', gap: 8 } }, React.createElement(I, { n: 'factory' }), d),
+                React.createElement("span", { style: { fontSize: 11, fontWeight: 500, color: '#8a8f9c' } }, employees.filter(function (e) { return e.afd === d; }).length + " mw"));
+            })
+          ) : React.createElement("div", { style: { fontSize: 13, color: '#8a8f9c', padding: '24px 0' } }, "Configuratie laden\u2026")),
+          React.createElement("button", { className: "btn", style: { marginTop: 16, fontSize: 12 }, onClick: wisselLocatie }, React.createElement(I, { n: 'arrow_back' }), "Andere locatie")))))
+  : null, saveGate ? React.createElement("div", { style: { position: 'fixed', inset: 0, background: 'rgba(15,20,40,.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1600, padding: 16 } },
   React.createElement("div", { className: "card", onClick: function (ev) { ev.stopPropagation(); }, style: { padding: 22, width: 470, maxWidth: '94vw' } },
     React.createElement("h3", { style: { margin: '0 0 10px', color: '#e9531d', display: 'flex', alignItems: 'center', gap: 8 } }, React.createElement(I, { n: 'cloud_off' }), "Nog niet opgeslagen in SharePoint"),
     React.createElement("div", { style: { fontSize: 13, color: '#374151', marginBottom: 16, lineHeight: 1.5 } }, "Je staat op het punt om ", React.createElement("b", null, (saveGate.label || 'deze actie')), " te doen, maar er staat planning die nog niet in SharePoint is opgeslagen. Ga je nu door zonder opslaan, dan zien andere teamleiders deze planning niet en kan hij verloren gaan."),
